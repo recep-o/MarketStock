@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an improvement or a new capability.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work? Screens, API, settings.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Design principles
+      description: See the architecture section of the README and docs/decisions.md.
+      options:
+        - label: Keeps stock append-only (no overwriting the ledger).
+        - label: Does not add automatic writes to real marketplaces without an explicit setting / approval.
+        - label: Stays inside the scope (stock, orders, returns, prices, sync). Accounting, e-invoicing and shipping labels are out of scope.

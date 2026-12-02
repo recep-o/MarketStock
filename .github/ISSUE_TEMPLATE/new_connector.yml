@@ -1,0 +1,56 @@
+name: New marketplace connector
+description: Propose (or volunteer to build) an adapter for another marketplace or shop platform.
+labels: ["connector"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [docs/connector-guide.md](https://github.com/recep-ui/MarketStock/blob/main/docs/connector-guide.md) first.
+        Rule: **only official documentation** is used for endpoints, auth and field names. Anything not confirmed stays mock and is marked `// TODO: doğrulanmalı`.
+  - type: input
+    id: name
+    attributes:
+      label: Marketplace / platform
+      placeholder: e.g. n11, Amazon TR, Çiçeksepeti, Pazarama, Shopify, WooCommerce, Ticimax, IdeaSoft
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Official API documentation URL
+    validations:
+      required: true
+  - type: checkboxes
+    id: capabilities
+    attributes:
+      label: Capabilities the API offers (per the docs)
+      options:
+        - label: Push stock
+        - label: Push price
+        - label: Fetch orders
+        - label: Update order status / cargo
+        - label: Fetch returns / claims
+        - label: Fetch catalog
+        - label: Fetch channel stock (for reconciliation)
+        - label: Customer questions
+  - type: textarea
+    id: auth
+    attributes:
+      label: Authentication and limits
+      description: Auth scheme, rate limits, batch sizes, test/sandbox environment — as stated in the docs, with links. Never paste real credentials.
+  - type: dropdown
+    id: sandbox
+    attributes:
+      label: Is there a sandbox / test environment?
+      options:
+        - "Yes"
+        - "No"
+        - "Unknown"
+  - type: dropdown
+    id: build
+    attributes:
+      label: Do you want to build it?
+      options:
+        - Yes, I'd like to open a PR
+        - I can help test / review
+        - No, just requesting

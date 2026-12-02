@@ -1,0 +1,4 @@
+# Kabuk betikleri ve konteyner dosyaları Linux satır sonuyla kalmalı (Windows checkout'unda da)
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.conf text eol=lf

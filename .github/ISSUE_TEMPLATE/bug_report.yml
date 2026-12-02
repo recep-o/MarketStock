@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Do not paste API keys, passwords, connection strings, customer names, addresses or real order data.**
+        Security vulnerabilities go through [private vulnerability reporting](https://github.com/recep-ui/MarketStock/security/advisories/new), not issues.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start demo mode with `docker compose up`
+        2. Open Siparişler ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Panel (UI)
+        - API
+        - Stock ledger / reservations
+        - Orders / returns
+        - Sync pipeline (stock / price push)
+        - Channel adapter (Trendyol / Hepsiburada / Beymen / mock)
+        - Excel import / export
+        - Installer (kurulum/) / Windows service
+        - Docker / demo mode
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How are you running it?
+      options:
+        - Docker demo (docker compose)
+        - scripts/deneme-modu.ps1 or .sh
+        - dotnet run (development)
+        - Installed Windows service (kurulum/kur.ps1)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: v0.1.0 or commit SHA
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error message
+      description: Redact secrets and personal data before pasting.
+      render: text

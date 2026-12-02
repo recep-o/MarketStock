@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Altyapı: SQL Server erişimi, Hangfire, sağlık kontrolleri, loglama. Adaptörlere ve Api'ye bağımlı olamaz. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Hangfire.AspNetCore" />
+    <PackageReference Include="Hangfire.SqlServer" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="dbup-sqlserver" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PazaryeriHub.Application\PazaryeriHub.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Migration ve saklı yordam script'leri derlemeye gömülür; DbUp buradan okur -->
+    <EmbeddedResource Include="Database\**\*.sql" />
+  </ItemGroup>
+</Project>

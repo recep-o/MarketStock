@@ -1,0 +1,106 @@
+# PazaryeriHub DENEME MODU (Docker): SQL Server + API + panel + tek seferlik demo veri.
+# Windows/PowerShell gerekmez. Kullanım:
+#   cp .env.example .env    (parolaları değiştirin)
+#   docker compose up --build
+# Panel: http://localhost:8080  ·  API/health: http://localhost:5080/health  ·  kullanıcı: demo-yonetici
+#
+# Güvenlik (scripts/deneme-modu.ps1 ile aynı kurallar):
+#   - Tüm kanallar Mock: gerçek pazaryerine hiçbir çağrı gitmez.
+#   - Kanallar__YazmaKapali=true: gerçek modlu bir kanal olsa bile kanala yazma engellenir (ADR-026).
+#   - Otomatik stok ve kural fiyatı gönderimi kapalı (ADR-067, ADR-072); zamanlanmış job'lar kapalı.
+# Bu dosya üretim kurulumu için DEĞİLDİR (bkz. kurulum/KURULUM.md).
+name: pazaryerihub
+
+x-mock-channels: &mock-channels
+  Kanallar__TRENDYOL__Mod: "Mock"
+  Kanallar__HEPSIBURADA__Mod: "Mock"
+  Kanallar__BEYMEN__Mod: "Mock"
+  Kanallar__SOFTCOTTON__Mod: "Mock"
+  Kanallar__YazmaKapali: "true"
+  Senkron__AutoStockPush: "false"
+  Senkron__AutoRulePricePush: "false"
+
+services:
+  mssql:
+    # ADR-003: hedef sunucuyla aynı ana sürüm
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      MSSQL_COLLATION: "Turkish_CI_AS"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD .env dosyasında tanımlanmalı}
+    ports:
+      - "14330:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -Q \"SELECT 1\" -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: src/PazaryeriHub.Api/Dockerfile
+    environment:
+      <<: *mock-channels
+      # "Testing": demo veri ucu (/api/dev/demo-data) açık, tohum kullanıcı her açılışta güncellenir.
+      ASPNETCORE_ENVIRONMENT: "Testing"
+      ConnectionStrings__PazaryeriHub: "Data Source=mssql,1433;Initial Catalog=PazaryeriHub_Demo;User ID=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True;Application Name=PazaryeriHub.Api"
+      Database__AutoCreate: "true"
+      Database__MigrateOnStartup: "true"
+      Kimlik__SeedUsers__0__UserName: "demo-yonetici"
+      Kimlik__SeedUsers__0__FullName: "Demo Yönetici"
+      Kimlik__SeedUsers__0__Role: "Yonetici"
+      Kimlik__SeedUsers__0__Password: ${DEMO_ADMIN_PASSWORD:?DEMO_ADMIN_PASSWORD .env dosyasında tanımlanmalı}
+      # Zamanlanmış job'lar kapalı: boşluk = job kaydedilmez (RecurringJobRegistrar). Elle tetiklenen işler çalışır.
+      Hangfire__Queues__0: "default"
+      Siparis__FetchCron: " "
+      Siparis__ReturnFetchCron: " "
+      Senkron__OutboxCron: " "
+      Senkron__PushCron: " "
+      Senkron__BatchCheckCron: " "
+      Senkron__ReconciliationCron: " "
+      Senkron__ReferenceCron: " "
+      Senkron__CommandCron: " "
+      Senkron__PricePushCron: " "
+      Senkron__QuestionFetchCron: " "
+      Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore: "Warning"
+    ports:
+      - "5080:8080"
+    volumes:
+      - api-keys:/app/keys
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  panel:
+    build:
+      context: panel
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  # Tek seferlik: API hazır olunca etiketli demo veri yükler (ürünler, siparişler, sapma, hatalı senkron, iade, soru).
+  # Bir kez yüklenir (demo-state biriminde işaret dosyası). DEMO_DATA=false ile atlanır.
+  demo-data:
+    image: curlimages/curl:8.11.1
+    user: "0"
+    environment:
+      DEMO_DATA: ${DEMO_DATA:-true}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD}
+    volumes:
+      - demo-state:/state
+      - ./scripts/docker-demo-data.sh:/docker-demo-data.sh:ro
+    entrypoint: ["/bin/sh", "/docker-demo-data.sh"]
+    depends_on:
+      - api
+    restart: "no"
+
+volumes:
+  mssql-data:
+  api-keys:
+  demo-state:

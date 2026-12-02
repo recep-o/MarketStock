@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  dotnet:
+    name: .NET build + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore PazaryeriHub.slnx
+      - run: dotnet build PazaryeriHub.slnx -c Release --no-restore
+      - run: dotnet test tests/PazaryeriHub.Tests.Unit -c Release --no-build
+
+  integration:
+    # Gerçek SQL Server'a karşı entegrasyon testleri (servis konteyneri). Testler veritabanı olarak her zaman
+    # PazaryeriHub_OtoTest'i kullanır ve yoksa oluşturur (TestDatabase). Bağlantı yoksa testler atlanır, geçti sayılmaz.
+    name: .NET integration tests (SQL Server)
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2025-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: "Developer"
+          MSSQL_COLLATION: "Turkish_CI_AS"
+          # Yalnızca bu geçici CI konteyneri için; gerçek bir sisteme ait değildir.
+          MSSQL_SA_PASSWORD: "Ci_Only_Passw0rd!"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Ci_Only_Passw0rd!' -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 30s
+    env:
+      PAZARYERIHUB_TEST_DB: "Data Source=localhost,1433;Initial Catalog=PazaryeriHub_OtoTest;User ID=sa;Password=Ci_Only_Passw0rd!;Encrypt=True;TrustServerCertificate=True"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/PazaryeriHub.Tests.Integration -c Release
+      - run: dotnet test tests/PazaryeriHub.Tests.Integration -c Release --no-build
+
+  panel:
+    name: Panel typecheck + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # ESLint henüz yapılandırılmadı; "lint" adımı TypeScript tip denetimidir (strict, noUnused*).
+      - run: npm run typecheck
+      - run: npm run build
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose config --quiet
+      - run: docker compose build api panel
