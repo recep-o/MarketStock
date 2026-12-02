@@ -68,5 +68,5 @@ First tagged version: the state of `main` that runs in production for one seller
 - Global write lock `Kanallar:YazmaKapali` and per-capability states (`KAPALI`/`DENEME`/`ACIK`) guard every write to a real marketplace (ADR-026).
 - Transitive `Newtonsoft.Json` pinned to a patched version (ADR-006); FluentAssertions pinned to the Apache-2.0 7.x line (ADR-005).
 
-[Unreleased]: https://github.com/recep-ui/MarketStock/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/recep-ui/MarketStock/releases/tag/v0.1.0
+[Unreleased]: https://github.com/recep-o/MarketStock/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/recep-o/MarketStock/releases/tag/v0.1.0

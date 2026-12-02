@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for reporting! **Do not paste API keys, passwords, connection strings, customer names, addresses or real order data.**
-        Security vulnerabilities go through [private vulnerability reporting](https://github.com/recep-ui/MarketStock/security/advisories/new), not issues.
+        Security vulnerabilities go through [private vulnerability reporting](https://github.com/recep-o/MarketStock/security/advisories/new), not issues.
   - type: textarea
     id: what
     attributes:

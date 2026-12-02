@@ -262,7 +262,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
   FROM dbo.ChannelListing l JOIN dbo.Channel c ON c.Id = l.ChannelId
  WHERE l.KanalUrunKodu IS NOT NULL GROUP BY c.Kod, l.KanalUrunKodu HAVING COUNT(*) > 1;
 ```
-Result on 2026-11-17: 993 listings and 0 conflicts in the test database; 0 listings in the main database.
+Result: no conflicts in the test database.
 
 ## ADR-024: Reconciling channel stock with ledger stock
 **Date:** 2026-11-17
@@ -629,7 +629,7 @@ The product owner's decisions:
 ## ADR-031: Variant separation when creating products from the catalog, product link and channel price
 **Date:** 2026-11-18
 **Context:**
-- "Create products/SKUs from unmatched" fetched 584 products from Trendyol and created 209 SKUs; 82 SKUs were linked to between 2 and 15 listings.
+- "Create products/SKUs from unmatched" fetched products from Trendyol and created SKUs; some SKUs were linked to several listings.
 - The code grouped barcodes by model code + colour + size. On Trendyol colour and size were only read from attributes named "Renk"/"Beden" (TODO). For towels these names did not come through, so different colours and sizes of the same model were merged into a single SKU.
 - Example: `Bambu85150000…006` and `Bambu50100004` (50×100, different stock code) were linked to BAMBU85150; 3 colours of CHAIN75150 became one SKU.
 - Result: a single stock pool. Had writes been enabled, one colour's stock would have been sent to the others too, causing overselling.
@@ -757,7 +757,7 @@ The product owner's decisions:
 **Decision:**
 - **`GET /api/stock-overview/channels/{channelId}`** (read, all roles; `search`, `onlyDeviations`, `onlyReview`, paging). All listings of the channel; each row shows what the channel reports (barcode, channel product code, stock code, name, brand, colour/size, variant, stock fetched at the last reconciliation and its time, product link) ↔ the SKU it is linked to (code, barcode, name, colour/size) and the stock that should go (same `ComputeTargetsAsync` as the Stock List).
   - Summary counts (listings, to check, deviations, never fetched, unmatched waiting on the channel, last fetch) are for **the whole channel**, independent of the search.
-  - Because warnings and channel name are computed in memory, all listings of the channel are read (~800 listings today; should move to SQL if it grows a lot).
+  - Because warnings and channel name are computed in memory, all listings of the channel are read (should move to SQL for large catalogs).
 - **Wrong-match check:** pure function `ListingMatchCheck.Evaluate` (unit tested). **It only produces warnings; it does not change the matching.** A warning for a field only if both sides have a value:
   - `BARKOD_FARKLI` (barcode differs) — not warned if the stock code confirms the match (e.g. duplicated listing, ADR-023).
   - `STOK_KODU_FARKLI` (stock code differs) — not warned if the barcode confirms it (the channel's own code). Comparison is case- and leading/trailing-whitespace-insensitive.
@@ -832,7 +832,7 @@ The product owner's decisions:
 ## ADR-038: Screens explain why when channel data is not real or there is no match
 **Date:** 2026-11-20 (user feedback: products fetched from Hepsiburada do not appear in Channel stock → ledger)
 **Context:**
-- The Hepsiburada channel was connected to the test (SIT) environment. The 30 trial listings fetched did not match the ledger (no barcode, different seller stock code) and 0 listings were created on the channel.
+- The Hepsiburada channel was connected to the test (SIT) environment. The trial listings fetched did not match the ledger (no barcode, different seller stock code) and no listings were created on the channel.
 - Channel stock → ledger said "First run reconciliation with 'Kanaldan şimdi çek'" on an empty table. The user ran reconciliation many times; on a channel with 0 listings this changes nothing.
 - The catalog fetch report only said "0 matched" without saying why.
 
@@ -847,7 +847,7 @@ The product owner's decisions:
 **Verification:** Playwright (new scenario; server responses made deterministic with `page.route`: Hepsiburada test environment, 0 listings, 3 unmatched) and the full set 17/17.
 
 ## ADR-039: The VAT rule for price pushes is also applied at push time
-**Date:** 2026-11-20 (go-live audit; `docs/canliya-gecis-denetimi.md` item 2)
+**Date:** 2026-11-20 (go-live audit)
 **Context:**
 - Enabling the price capability depends on the adapter rule `PriceUpdateRule.CanEnable` (VAT-included must be verified in the official docs; ADR-028).
 - This rule was only checked when the capability was changed, against the adapter registered at that moment. While the channel was in mock mode the capability could be enabled because the mock adapter allows it.
@@ -862,10 +862,10 @@ The product owner's decisions:
 **Verification:** unit test (real Hepsiburada adapter + open gate → no price request leaves, stock does), unit 368/368, integration 149/149.
 
 ## ADR-040: A listing not found on the channel in the last reconciliation is recorded as "not on channel"
-**Date:** 2026-11-20 (go-live audit; `docs/canliya-gecis-denetimi.md` item 5)
+**Date:** 2026-11-20 (go-live audit)
 **Context:**
 - Reconciliation wrote a `ChannelStockSnapshot` row for listings found on the channel; nothing was written for listings not found.
-- Because screens read a listing's LATEST snapshot, a listing not found showed old (e.g. two-day-old) channel stock as if it were current, and the deviation was computed from that old value. In the trial database, 75 listings were not found in the 2026-11-20 Trendyol reconciliation; 19 showed a value dated 18.11 (e.g. `AxelH50100000` → 100 on the channel).
+- Because screens read a listing's LATEST snapshot, a listing not found showed old (e.g. two-day-old) channel stock as if it were current, and the deviation was computed from that old value. In the trial database, some listings not found in a Trendyol reconciliation showed a value from days earlier (e.g. `SKU-001` → 100 on the channel).
 
 **Decision:**
 - Migration `0016_kanalda_yok.sql`: `ChannelStockSnapshot.KanalStok` can be NULL. NULL = "not found on the channel in this fetch".
@@ -892,7 +892,7 @@ The product owner's decisions:
 - Beymen is already VAT-included (from the official docs, ADR-028). Hepsiburada unchanged: `CanEnable` false, FIYAT stays off.
 - Enabling the capability is separate from this decision: in trial mode, while the write lock (`Kanallar__YazmaKapali`) is on, no price goes to any channel. At go-live, once the lock is lifted, prices go to channels with FIYAT=ACIK.
 
-**Risk:** If Trendyol later documents that it expects VAT-excluded prices, prices will be sent wrong. After the first push in production, the "Müşterinin Gördüğü Fiyat" of a few products should be checked in the seller panel (`docs/canliya-gecis-denetimi.md`).
+**Risk:** If Trendyol later documents that it expects VAT-excluded prices, prices will be sent wrong. After the first push in production, the "Müşterinin Gördüğü Fiyat" of a few products should be checked in the seller panel.
 
 **Verification:** `PriceContractTests` and `TrendyolAdapterContractTests` (Trendyol `CanEnable` true).
 
@@ -908,7 +908,7 @@ The product owner's decisions:
   - A column instead of a separate table: the same approach as the per-listing price (`FiyatOverride`); no join is added to the target query.
 - **Images:** `ChannelCatalogEntry/ChannelCatalogItem.ImageUrl`; only absolute https and ≤1000 characters (`ListingChannelData.HttpsOrNull`).
   - Beymen: product list `images[].thumbnailPath` (otherwise `originalPath`), from the official sample response.
-  - Trendyol: `images[].url` of the `filterApprovedProducts` content. The docs' sample is a relative path; the real response is absolute https (`cdn.dsmcdn.com`; 2026-11-20 trial-mode catalog read, images on 200/200 listings). Relative addresses are still not taken.
+  - Trendyol: `images[].url` of the `filterApprovedProducts` content. The docs' sample is a relative path; the real response is absolute https (`cdn.dsmcdn.com`; images came with all listings in the trial-mode catalog read). Relative addresses are still not taken.
   - The Hepsiburada listing response has no image; none is shown.
   - `KanalVerisi.gorsel` on a matched listing, `UnmatchedChannelItem.GorselUrl` on an unmatched product. The image is loaded in the browser from the channel's CDN (no referrer sent); the server does not download/store images.
 - **Panel:** Stock List → channel tab shows on each row the channel image, the price shown on the channel, the stock rule (Ortak havuz / Üst limit / Sabit = shared pool / upper limit / fixed) and the per-listing price; changes are written with a single "Değişiklikleri kaydet" (save changes) (price via the existing `PUT /api/prices/listings/{id}/override`). The channel's FIYAT capability state is shown above the rows. "Eşleşmemiş kanal ürünlerini de göster" (also show unmatched channel products) lists the channel's unlinked products (with image, read-only) in the same tab. In SKU detail the images of linked listings side by side; thumbnails in the Stock List ledger tab and in Matching.
@@ -1026,12 +1026,12 @@ docker-compose was not suitable for production (Developer SQL, sa account, non-p
 - Restore works when SQL Server is on the same computer as the target.
 - Trial records in the trial database (e.g. HB SIT orders, `demo-yonetici`) are moved too; they can be cleaned up from the panel.
 
-**Verification:** integration tests `SetupSeedUserTests` (2 tests: normal production start does not add; setup mode adds and does not change an existing password). On this computer: `PazaryeriHub_Test` was backed up (39 MB) → restored as `PazaryeriHub_AktarimDeneme` (184 products, 740 SKUs, 6 orders, API credentials of 3 channels cleared); a second restore was refused; the new package's `--kurulum` updated the schema, added `yonetici`, login 200, order list 200. The trial database was deleted. Removing an unmatched SQL user could not be tried here (the same server has that login).
+**Verification:** integration tests `SetupSeedUserTests` (2 tests: normal production start does not add; setup mode adds and does not change an existing password). Manually: a database backup was restored into a new trial database (API credentials cleared); a second restore was refused; the new package's `--kurulum` updated the schema, added `yonetici`, login and order list returned 200. The trial database was deleted.
 
 ## ADR-047: Forgotten admin password (kur.ps1 -YoneticiParolaSifirla)
 
 **Date:** 2026-11-23
-**Context:** On an installed system, if the admin password is forgotten (or `yonetici` was never created in a moved database) there was no way out from the panel: in production the seed user is only added if missing, an existing password is not touched (ADR-046). On this computer's installation, kur.ps1 re-run without deleting the settings folder was treated as an "update" and `yonetici` was never added.
+**Context:** On an installed system, if the admin password is forgotten (or `yonetici` was never created in a moved database) there was no way out from the panel: in production the seed user is only added if missing, an existing password is not touched (ADR-046). On an installation, kur.ps1 re-run without deleting the settings folder was treated as an "update" and `yonetici` was never added.
 
 **Decision:**
 - `kur.ps1 -YoneticiParolaSifirla [-YoneticiKullanici <name>]`: asks for the new password twice (nothing changes if they don't match) and passes the seed user with `Kimlik:SeedPasswordReset=true` to the setup step (`--kurulum`).
@@ -1162,7 +1162,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 - **Unit:** `ListingSizeCheckTests` 22 tests: size parsing, different/same size, reading from variant and name, missing, unknown channel, text size, signature with variant. `ListingMatchCheckTests` were also updated (70×140 ↔ 50×90 is now `EBAT_FARKLI`). Unit tests 438/438.
 - **Integration:** `ListingReviewFilterTests` 2 tests: the filter returns listings with different and missing sizes; an approved one disappears; returns when variant or barcode changes. A channel size was added to the `ListingMatchApprovalTests` test data, otherwise the "clean" listing got "size information missing" under the new rule. Integration 171/171.
 - **Playwright:** the ADR-044 scenario was updated with the filter and the "İncele / onayla" flow; passed together with ADR-035 and ADR-036.
-- **Trial database (real catalog, read-only count):** Trendyol 584 listings, Beymen 194 listings. The new size rules produced no additional warnings; listings with warnings: 2 on Trendyol, 1 on Beymen (previous rules).
+- **Trial database (read-only count):** The new size rules produced no additional warnings; the number of listings with warnings stayed the same as under the previous rules.
 
 ## ADR-054: Hepsiburada API credential fields clarified (user name = Merchant ID, User-Agent = integrator name)
 
@@ -1195,10 +1195,10 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 **Date:** 2026-11-26 · **Status:** Accepted
 
 **Context:**
-- 314 products were fetched from live Hepsiburada; none matched. The installed database was only read.
+- Products fetched from live Hepsiburada; none matched. The installed database was only read.
 - The Hepsiburada listing query only returns `hepsiburadaSku`, `merchantSku`, `price` and `isSalable`. No barcode, name, colour or size (ADR-037). The only field usable for matching is the seller stock code.
-- Some seller stock codes are the same as ours but written in upper case and sometimes with Turkish İ (`MİCROBORNOZ21` ↔ `Microbornoz21`). Because codes are compared binary (BIN2), these did not match. This way 25 products fit a single SKU.
-- For the remaining 289 products the code on Hepsiburada is really different from ours (e.g. `AXELBORNOZ6` ↔ `AxelBornoz006`). These cannot be matched by code.
+- Some seller stock codes are the same as ours but written in upper case and sometimes with Turkish İ (`ABCMODEL21` ↔ `AbcModel21`). Because codes are compared binary (BIN2), these did not match. This way some products fit a single SKU.
+- For the remaining products the code on Hepsiburada is really different from ours (e.g. `ABCMODEL6` ↔ `AbcModel006`). These cannot be matched by code.
 - Ignoring letter case in automatic linking is not safe. A model-level stock code (`Chain75150`) can fit another SKU code (`CHAIN75150`) up to letter case; the existing `VariantGroupingTests` catch this.
 
 **Decision:**
@@ -1227,7 +1227,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 **Context:**
 - The Hepsiburada listing query only gives HBSKU, seller stock code, price and sale status (ADR-037, ADR-055).
-- In production, 289 of 314 products have a seller stock code different from ours. Without barcode, name, colour and size, matching and suggestions are impossible.
+- In production, most products have a seller stock code different from ours. Without barcode, name, colour and size, matching and suggestions are impossible.
 - The official docs have "Mağaza Bazlı Ürün Bilgisi Listeleme" (`GET mpop…/product/api/products/all-products-of-merchant/{merchantId}?page&size`). Per the docs it returns products with their attribute values, but the response schema is not documented.
 - The schema was read in the test environment (SIT) (2026-11-26, GET only). Details in `docs/kanal-api-notlari.md`.
 
@@ -1251,7 +1251,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
   - Live/SIT address.
 - Integration test: when the barcode arrives later, the old record is moved and the matched one closed.
 - Unit 449/449, integration 172/172.
-- Run end-to-end in SIT with the real adapter (read only). 30 of 30 listings came with barcode, name and image. Colour and size did not come because SIT products have no variant attributes.
+- Run end-to-end in SIT with the real adapter (read only). All listings came with barcode, name and image. Colour and size did not come because SIT products have no variant attributes.
 - Not verified in production.
 
 ## ADR-057: Seller stock code instead of the barcode generated by Hepsiburada
@@ -1260,7 +1260,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 **Context:**
 - ADR-056 worked in production. The product information service returned 200, which verified the live address `mpop.hepsiburada.com`.
-- Result: 81 of 314 products matched by barcode, SKUs were created from 38, 195 did not match.
+- Result: some products matched by barcode, SKUs were created from some, the rest did not match.
 - For products without a barcode Hepsiburada generates its own value: a fixed store-specific prefix + a GUID fragment (e.g. `…090cad47-469`, 37 characters).
   - 187 values in the database fit this pattern: 141 in unmatched records, 23 in SKU barcodes, 23 in listings.
   - None of the real barcodes fit this pattern.
@@ -1313,7 +1313,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 **Context:**
 - The user's warehouse Excel (columns: Model, Variant, Product type, Size, Free quantity) is the stock source for all channels.
-  - 872 rows, 127 models, no codes or barcodes.
+  - model rows only; no codes or barcodes.
   - The file had been saved half-way; the sheet data was recovered.
 - Channel products are currently linked to SKUs derived from channel codes. The same goods sit in different SKUs on different channels.
 - User decisions (2026-11-26):
@@ -1350,8 +1350,8 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 - Unit 467/467, integration 174/174.
 - Dry run on the installed system (2026-11-26):
   - 872 new SKUs (stock 19,434);
-  - 409 listings to move, 59 unmatched to link;
-  - 235 old SKUs to reset (15,470 units);
+  - some listings to move, some unmatched to link;
+  - old SKUs to reset;
   - warnings: 1 negative warehouse row, 1 SKU with reservations; no errors.
   - A backup was taken before the migration.
 
@@ -1447,7 +1447,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 **Date:** 2026-11-27 · **Status:** Accepted, applied on the installed system
 
 **Context:**
-- The user provided a version of the warehouse list with barcodes (columns: Model, Variant, Size, Barcode). The shared SKUs (ADR-059) had no barcodes; 167 barcodes sat on old channel-derived Beymen SKUs.
+- A version of the warehouse list with barcodes was provided (columns: Model, Variant, Size, Barcode). The shared SKUs (ADR-059) had no barcodes; some barcodes sat on old channel-derived Beymen SKUs.
 - Beymen listings carry the real product barcode; on Trendyol and Hepsiburada the barcode field is the seller's own code. So exact barcode matches come mostly from Beymen.
 - Existing model + colour + size matches were checked for size; only spelling differences ("40/42" ↔ "40-42"), no real errors.
 
@@ -1463,12 +1463,12 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 **Result (installed system, 2026-11-27; a backup was taken first):**
 - 857 barcodes written (167 taken from old SKUs).
-- 101 listings moved (96 Beymen, 5 Trendyol), 3 Beymen unmatched linked.
-- 64 old SKUs all of whose listings were moved were counted to 0 (736 units; the warehouse list is authoritative). Because channel stock capabilities are off, no stock went to the channels.
+- Listings matched exactly by barcode were moved; some Beymen unmatched were linked.
+- Old SKUs all of whose listings were moved were counted to 0 (the warehouse list is authoritative). Because channel stock capabilities are off, no stock went to the channels.
 - Re-run: nothing to do.
-- Things to fix in the warehouse list (reported to the user):
+- Things to fix in the warehouse list:
   - Two barcodes repeat on two rows each. No barcode was written to these rows.
-  - 3 rows have no counterpart in the warehouse list.
+  - Some rows have no counterpart in the warehouse list.
 
 **Verification:**
 - `DepotMigrationPlannerTests`: 4 new tests, did not compile first.
@@ -1559,7 +1559,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 ## ADR-070: Simplified Edit Price & Stock view
 
-**Context:** On the Edit Price & Stock screen each channel cell showed about 8 lines of information and two boxes. With 3–4 channels side by side, product rows became very tall and hard to check. The user wanted the screen simplified, and to be able to revert it if they did not like it. Design note: `docs/superpowers/specs/2026-12-01-fiyat-stok-duzenle-sadelestirme-design.md`.
+**Context:** On the Edit Price & Stock screen each channel cell showed about 8 lines of information and two boxes. With 3–4 channels side by side, product rows became very tall and hard to check. The user wanted the screen simplified, and to be able to revert it if they did not like it.
 
 **Decision:** Only the panel UI changes. Server, save logic, approval flows, Excel and permissions stay the same.
 - A channel cell has two lines: `Stok [box] kanalda X` and `Fiyat [box] kanalda Y` (stock/price [box] on channel X/Y).
@@ -1587,7 +1587,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 ## ADR-071: No "cannot be sent" warning when the SKU base price is missing
 
-**Context:** In production none of the 875 SKUs has a base sale price. Because the channel rule cannot compute a price, almost every listing on Edit Price & Stock showed "gönderilemez" (cannot be sent). The user already changes prices per listing manually and wants to work without base prices. This is not an error: the price on the channel stays as it is.
+**Context:** In production none of the SKUs has a base sale price. Because the channel rule cannot compute a price, almost every listing on Edit Price & Stock showed "gönderilemez" (cannot be sent). The seller already changes prices per listing manually and wants to work without base prices. This is not an error: the price on the channel stays as it is.
 
 **Decision:** Only the panel changes; the server's price decision (`GONDERILEMEZ`) stays, push behaviour does not change.
 - If the SKU price is empty and the listing has no manual price, Edit Price & Stock does not show "gönderilemez" or the "SKU sale price not defined" warning. The condition is determined from the data (`salePrice == null && override == null`), not by looking at the text.
@@ -1601,7 +1601,7 @@ Previous state: sizes were compared as text, so "70x140" and "70 x 140 cm" count
 
 **Context:** The user wants the PSF price values from the warehouse Excel written as SKU prices. The goal is only to compare these prices with the prices on the channels; they do not want prices sent to channels. They already push prices per listing via manual prices (ADR-049).
 
-Risk: on Trendyol, Hepsiburada and Beymen the FIYAT capability is ACIK and the write lock is off. Because no price has ever been sent to these listings from the panel, the 30% threshold does not kick in (no last sent value). If SKU prices were written, rule prices would be sent to about 700 listings without approval. PSF is mostly more than 30% lower than Trendyol/Hepsiburada prices.
+Risk: on Trendyol, Hepsiburada and Beymen the FIYAT capability is ACIK and the write lock is off. Because no price has ever been sent to these listings from the panel, the 30% threshold does not kick in (no last sent value). If SKU prices were written, rule prices would be sent to many listings without approval. PSF is mostly more than 30% lower than Trendyol/Hepsiburada prices.
 
 **Decision:**
 - `Senkron:AutoRulePricePush` works like `AutoStockPush` in ADR-067, default false.
