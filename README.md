@@ -4,7 +4,7 @@
 
 **English** | [Türkçe](README.tr.md)
 
-[![CI](https://github.com/recep-ui/MarketStock/actions/workflows/ci.yml/badge.svg)](https://github.com/recep-ui/MarketStock/actions/workflows/ci.yml)
+[![CI](https://github.com/recep-o/MarketStock/actions/workflows/ci.yml/badge.svg)](https://github.com/recep-o/MarketStock/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 PazaryeriHub ("marketplace hub") is a self-hosted back office for a seller who sells on several Turkish marketplaces at once (currently Trendyol, Hepsiburada and Beymen, plus an own web shop). A single append-only **stock ledger** is the source of truth; the marketplaces are treated as storefronts that mirror it. The hub pulls orders, cancellations and returns from every channel, reserves stock for each order line, computes the sellable quantity per channel and pushes stock (and, when explicitly enabled, prices) back in batches. Everything is shown in one web panel: orders from all channels in one list, stock vs. what each channel displays, sync errors in plain language, and reconciliation reports.
@@ -77,7 +77,7 @@ Design decisions are recorded as ADRs in [docs/decisions.md](docs/decisions.md) 
 Requirements: Docker with Compose v2. No Windows or PowerShell needed.
 
 ```bash
-git clone https://github.com/recep-ui/MarketStock.git
+git clone https://github.com/recep-o/MarketStock.git
 cd MarketStock
 cp .env.example .env      # then edit both passwords in .env
 docker compose up --build
@@ -157,4 +157,4 @@ Contributions are welcome — bug reports, new marketplace connectors, tests, do
 
 ## License
 
-[MIT](LICENSE) © 2026 recep-ui
+[MIT](LICENSE) © 2026 recep-o

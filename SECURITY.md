@@ -6,7 +6,7 @@
 
 Use GitHub's **private vulnerability reporting**:
 
-1. Go to the repository's [Security tab → Report a vulnerability](https://github.com/recep-ui/MarketStock/security/advisories/new).
+1. Go to the repository's [Security tab → Report a vulnerability](https://github.com/recep-o/MarketStock/security/advisories/new).
 2. Describe the issue, the affected component and version/commit, and steps to reproduce.
 3. Do **not** include real credentials, customer data or order data — use made-up values.
 
