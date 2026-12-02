@@ -257,7 +257,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
   FROM dbo.ChannelListing l JOIN dbo.Channel c ON c.Id = l.ChannelId
  WHERE l.KanalUrunKodu IS NOT NULL GROUP BY c.Kod, l.KanalUrunKodu HAVING COUNT(*) > 1;
 ```
-2026-11-17 sonucu: test veritabanında 993 ilan, 0 çakışma; ana veritabanında 0 ilan.
+Sonuç: test veritabanında çakışma çıkmadı.
 
 ## ADR-024: Kanal stoğu ile defter stoğunun uzlaştırılması
 **Tarih:** 2026-11-17
@@ -624,7 +624,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 ## ADR-031: Katalogdan ürün oluşturmada varyant ayrımı, ürün linki ve kanal fiyatı
 **Tarih:** 2026-11-18
 **Bağlam:**
-- Trendyol'dan "Eşleşmeyenlerden ürün/SKU oluştur" ile 584 ürün çekildi ve 209 SKU oluştu; 82 SKU 2 ile 15 arası ilana bağlandı.
+- Trendyol'dan "Eşleşmeyenlerden ürün/SKU oluştur" ile çekilen ürünlerden SKU'lar oluştu; bazı SKU'lar birden çok ilana bağlandı.
 - Kod barkodları model kodu + renk + beden ile grupluyordu. Trendyol'da renk ve beden yalnızca "Renk"/"Beden" adlı özelliklerden okunuyordu (TODO). Havlularda bu adlar gelmedi, bu yüzden aynı modelin farklı renk ve ebatları tek SKU'da birleşti.
 - Örnek: BAMBU85150'ye `Bambu85150000…006` ve stok kodu farklı `Bambu50100004` (50×100) bağlandı; CHAIN75150'nin 3 rengi tek SKU oldu.
 - Sonuç: tek stok havuzu. Yazma açılsaydı bir rengin stoğu diğerlerine de gönderilir, fazla satış olurdu.
@@ -752,7 +752,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 **Karar:**
 - **`GET /api/stock-overview/channels/{channelId}`** (okuma, tüm roller; `search`, `onlyDeviations`, `onlyReview`, sayfalama). Kanalın tüm ilanları; her satırda kanalın bildirdiği (barkod, kanal ürün kodu, stok kodu, ad, marka, renk/beden, varyant, son mutabakatta çekilen stok ve zamanı, ürün linki) ↔ bağlandığı SKU (kod, barkod, ad, renk/beden) ve gitmesi gereken stok (Stok Listesi'yle aynı `ComputeTargetsAsync`).
   - Özet sayılar (ilan, kontrol et, sapma, hiç çekilmemiş, kanalda olup bekleyen eşleşmeyen, son çekim) aramadan bağımsız, **kanalın tamamı** içindir.
-  - Uyarı ve kanal adı bellekte hesaplandığı için kanalın tüm ilanları okunur (bugün ~800 ilan; çok büyürse SQL tarafına taşınmalı).
+  - Uyarı ve kanal adı bellekte hesaplandığı için kanalın tüm ilanları okunur (büyük kataloglarda SQL tarafına taşınmalı).
 - **Yanlış eşleştirme kontrolü** saf fonksiyon `ListingMatchCheck.Evaluate` (birim testli). **Yalnızca uyarı üretir; eşleştirmeyi değiştirmez.** Bir alan için uyarı ancak iki tarafta da değer varsa:
   - `BARKOD_FARKLI` — stok kodu eşleşmeyi doğruluyorsa uyarılmaz (ör. çoklanan ilan, ADR-023).
   - `STOK_KODU_FARKLI` — barkod doğruluyorsa uyarılmaz (kanalın kendi kodu). Karşılaştırma büyük/küçük harf ve baş/son boşluk duyarsız.
@@ -827,8 +827,8 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 ## ADR-038: Kanal verisi gerçek değilse ve eşleşme yoksa ekranlar nedenini söyler
 **Tarih:** 2026-11-20 (kullanıcı geri bildirimi: Hepsiburada'dan çekilen ürünler Kanal Stoğu → Defter'e gelmiyor)
 **Bağlam:**
-- Hepsiburada kanalı test (SIT) ortamına bağlıydı. Çekilen 30 deneme ilanı defterle eşleşmedi (barkod yok, satıcı stok kodu farklı) ve kanalda 0 ilan oluştu.
-- Kanal Stoğu → Defter boş tabloda "Önce 'Kanaldan şimdi çek' ile mutabakat çalıştırın" diyordu. Kullanıcı mutabakatı defalarca çalıştırdı; 0 ilanlı kanalda bu hiçbir şey değiştirmez.
+- Hepsiburada kanalı test (SIT) ortamına bağlıydı. Çekilen deneme ilanları defterle eşleşmedi (barkod yok, satıcı stok kodu farklı) ve kanalda ilan oluşmadı.
+- Kanal Stoğu → Defter boş tabloda "Önce 'Kanaldan şimdi çek' ile mutabakat çalıştırın" diyordu. Mutabakat tekrar çalıştırılsa da ilansız bir kanalda bu hiçbir şey değiştirmez.
 - Katalog çekme raporu yalnızca "0 eşleşti" diyor, nedenini söylemiyordu.
 
 **Karar** (yalnızca panel; sunucu ve eşleştirme kuralları değişmedi):
@@ -842,7 +842,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 **Doğrulama:** Playwright (yeni senaryo; sunucu yanıtları `page.route` ile belirli hâle getirildi: Hepsiburada test ortamı, 0 ilan, 3 eşleşmeyen) ve tam set 17/17.
 
 ## ADR-039: Fiyat gönderiminde KDV kuralı gönderim anında da uygulanır
-**Tarih:** 2026-11-20 (canlıya geçiş denetimi; `docs/canliya-gecis-denetimi.md` madde 2)
+**Tarih:** 2026-11-20 (canlıya geçiş denetimi)
 **Bağlam:**
 - Fiyat yeteneğinin açılabilmesi adaptör kuralına bağlı: `PriceUpdateRule.CanEnable` (KDV dahil olduğu resmi dokümanda doğrulanmış olmalı; ADR-028).
 - Bu kural yalnızca yetenek değiştirilirken, o an kayıtlı adaptöre göre kontrol ediliyordu. Kanal mock moddayken mock adaptör izin verdiği için yetenek açılabiliyordu.
@@ -857,10 +857,10 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 **Doğrulama:** birim testi (gerçek Hepsiburada adaptörü + açık kapı → fiyat isteği çıkmaz, stok çıkar), unit 368/368, entegrasyon 149/149.
 
 ## ADR-040: Son mutabakatta kanalda bulunamayan ilan "kanalda yok" olarak kaydedilir
-**Tarih:** 2026-11-20 (canlıya geçiş denetimi; `docs/canliya-gecis-denetimi.md` madde 5)
+**Tarih:** 2026-11-20 (canlıya geçiş denetimi)
 **Bağlam:**
 - Mutabakat, kanalda bulunan ilanlar için `ChannelStockSnapshot` satırı yazıyordu; bulunamayan ilan için hiçbir şey yazılmıyordu.
-- Ekranlar ilanın EN SON snapshot'ını okuduğu için bulunamayan ilan eski (ör. iki gün önceki) kanal stoğunu güncel gibi gösteriyor, sapma da bu eski değerle hesaplanıyordu. Deneme veritabanında 2026-11-20 Trendyol mutabakatında 75 ilan bulunamadı; 19'u 18.11 tarihli değeri gösteriyordu (ör. `AxelH50100000` → kanalda 100).
+- Ekranlar ilanın EN SON snapshot'ını okuduğu için bulunamayan ilan eski (ör. iki gün önceki) kanal stoğunu güncel gibi gösteriyor, sapma da bu eski değerle hesaplanıyordu. Deneme veritabanında bir Trendyol mutabakatında bulunamayan bazı ilanlar günler öncesine ait değeri gösteriyordu (ör. `SKU-001` → kanalda 100).
 
 **Karar:**
 - Migration `0016_kanalda_yok.sql`: `ChannelStockSnapshot.KanalStok` NULL olabilir. NULL = "bu çekimde kanalda bulunamadı".
@@ -887,7 +887,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 - Beymen zaten KDV dahil (resmi dokümandan, ADR-028). Hepsiburada değişmedi: `CanEnable` false, FIYAT kapalı kalır.
 - Yetenek açmak bu karardan ayrıdır: deneme modunda yazma kilidi (`Kanallar__YazmaKapali`) açıkken hiçbir fiyat kanala gitmez. Canlıya geçişte kilit kalkınca FIYAT=ACIK olan kanallara gider.
 
-**Risk:** Trendyol ileride KDV hariç fiyat beklediğini belgelerse fiyatlar yanlış gider. Canlıda ilk gönderimden sonra satıcı panelinde birkaç ürünün "Müşterinin Gördüğü Fiyat"ı kontrol edilmeli (`docs/canliya-gecis-denetimi.md`).
+**Risk:** Trendyol ileride KDV hariç fiyat beklediğini belgelerse fiyatlar yanlış gider. Canlıda ilk gönderimden sonra satıcı panelinde birkaç ürünün "Müşterinin Gördüğü Fiyat"ı kontrol edilmeli.
 
 **Doğrulama:** `PriceContractTests` ve `TrendyolAdapterContractTests` (Trendyol `CanEnable` true).
 
@@ -903,7 +903,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
   - Ayrı tablo yerine kolon: ilana özel fiyat (`FiyatOverride`) ile aynı yaklaşım; hedef sorgusuna join eklenmez.
 - **Görseller:** `ChannelCatalogEntry/ChannelCatalogItem.ImageUrl`; yalnızca mutlak https ve ≤1000 karakter (`ListingChannelData.HttpsOrNull`).
   - Beymen: ürün listesi `images[].thumbnailPath` (yoksa `originalPath`), resmi örnek yanıttan.
-  - Trendyol: `filterApprovedProducts` içeriğinin `images[].url`. Dokümandaki örnek göreli yol; gerçek yanıt mutlak https (`cdn.dsmcdn.com`; 2026-11-20 deneme modu katalog okuması, 200/200 ilanda görsel). Göreli adres yine de alınmaz.
+  - Trendyol: `filterApprovedProducts` içeriğinin `images[].url`. Dokümandaki örnek göreli yol; gerçek yanıt mutlak https (`cdn.dsmcdn.com`; deneme modu katalog okumasında tüm ilanlarda görsel geldi). Göreli adres yine de alınmaz.
   - Hepsiburada listing yanıtında görsel yok; gösterilmez.
   - Eşleşen ilanda `KanalVerisi.gorsel`, eşleşmeyen üründe `UnmatchedChannelItem.GorselUrl`. Görsel kanalın CDN'inden tarayıcıda yüklenir (referrer gönderilmez); sunucu görsel indirmez/saklamaz.
 - **Panel:** Stok Listesi → kanal sekmesi her satırda kanal görseli, kanalda görünen fiyat, stok kuralı (Ortak havuz / Üst limit / Sabit) ve ilana özel fiyat; değişiklikler tek "Değişiklikleri kaydet" ile yazılır (fiyat mevcut `PUT /api/prices/listings/{id}/override`). Kanalın FIYAT yetenek durumu satırların üstünde yazar. "Eşleşmemiş kanal ürünlerini de göster" ile kanalın bağlanmamış ürünleri (görselli, salt okuma) aynı sekmede listelenir. SKU detayında bağlı ilanların görselleri yan yana; Stok Listesi defter sekmesinde ve Eşleştirme'de küçük resim.
@@ -916,7 +916,7 @@ SELECT 'KanalUrunKodu', c.Kod, l.KanalUrunKodu, COUNT(*),
 
 **Tarih:** 2026-11-21 · **Durum:** Kabul
 
-**Bağlam:** Trendyol (`filterApprovedProducts`) ve Beymen (`GET /products`) katalog çekimi durum süzgeci uygulamaz; satış dışı ürünler de gelir. Deneme modu veritabanında Trendyol 584 ilanın 412'si "Satışta" (79 kara listede, 68 satışta değil, 24 arşiv, 1 kilitli), Beymen 194 ilanın 50'si "Satışta" (72 satışta değil, 36 stoğu tükendi, 25 seçilmedi, 11 revize bekliyor). Kanal durumu `KanalVerisi.kanalDurumu`'nda saklanıyordu ama kanal sekmesinde görünmüyordu; yalnızca Trendyol "Arşivlendi" ilanı PASIF yapıyordu.
+**Bağlam:** Trendyol (`filterApprovedProducts`) ve Beymen (`GET /products`) katalog çekimi durum süzgeci uygulamaz; satış dışı ürünler de gelir. Deneme modu veritabanında ilanların önemli bir kısmı "Satışta" değildi (ör. kara listede, arşivlenmiş, kilitli, stoğu tükenmiş, revize bekliyor). Kanal durumu `KanalVerisi.kanalDurumu`'nda saklanıyordu ama kanal sekmesinde görünmüyordu; yalnızca Trendyol "Arşivlendi" ilanı PASIF yapıyordu.
 
 **Karar:**
 - `ChannelSaleState.Classify` (saf fonksiyon): ham metin → `SATISTA | STOK_YOK | SATIS_DISI | BILINMIYOR`. Yalnızca gerçek yanıtlarda görülen metinler tanınır (Türkçe karakter/büyük-küçük harf/boşluk farkı önemsiz); tanınmayan metin BILINMIYOR (tahmin yok).
@@ -1022,12 +1022,12 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 - Geri yükleme SQL Server hedefle aynı bilgisayardayken çalışır.
 - Deneme veritabanındaki deneme kayıtları (ör. HB SIT siparişleri, `demo-yonetici`) de taşınır; panelden temizlenebilir.
 
-**Doğrulama:** Entegrasyon testleri `SetupSeedUserTests` (2 test: normal üretim başlangıcı eklemez; kurulum modu ekler, var olanın parolasını değiştirmez). Bu bilgisayarda: `PazaryeriHub_Test` yedeklendi (39 MB) → `PazaryeriHub_AktarimDeneme` olarak geri yüklendi (184 ürün, 740 SKU, 6 sipariş, 3 kanalın API bilgisi temizlendi); ikinci geri yükleme reddedildi; yeni paketin `--kurulum`'u şemayı güncelledi, `yonetici`yi ekledi, giriş 200, sipariş listesi 200. Deneme veritabanı silindi. Eşleşmeyen SQL kullanıcısının çıkarılması burada denenemedi (aynı sunucuda `ms` login'i var).
+**Doğrulama:** Entegrasyon testleri `SetupSeedUserTests` (2 test: normal üretim başlangıcı eklemez; kurulum modu ekler, var olanın parolasını değiştirmez). Elle doğrulama: bir veritabanı yedeği yeni bir deneme veritabanına geri yüklendi (API bilgileri temizlendi); ikinci geri yükleme reddedildi; yeni paketin `--kurulum`'u şemayı güncelledi, `yonetici`yi ekledi, giriş ve sipariş listesi 200 döndü. Deneme veritabanı silindi.
 
 ## ADR-047: Unutulan yönetici parolası (kur.ps1 -YoneticiParolaSifirla)
 
 **Tarih:** 2026-11-23
-**Bağlam:** Kurulu sistemde yönetici parolası unutulursa (veya taşınan veritabanında `yonetici` hiç oluşmadıysa) panelden çıkış yolu yoktu: üretimde tohum kullanıcı yalnızca eksikse eklenir, var olanın parolasına dokunulmaz (ADR-046). Bu bilgisayardaki kurulumda ayar klasörü silinmeden yeniden çalıştırılan kur.ps1 "güncelleme" sayıldı ve `yonetici` hiç eklenmedi.
+**Bağlam:** Kurulu sistemde yönetici parolası unutulursa (veya taşınan veritabanında `yonetici` hiç oluşmadıysa) panelden çıkış yolu yoktu: üretimde tohum kullanıcı yalnızca eksikse eklenir, var olanın parolasına dokunulmaz (ADR-046). Bir kurulumda ayar klasörü silinmeden yeniden çalıştırılan kur.ps1 "güncelleme" sayıldı ve `yonetici` hiç eklenmedi.
 
 **Karar:**
 - `kur.ps1 -YoneticiParolaSifirla [-YoneticiKullanici <ad>]`: yeni parolayı iki kez sorar (eşleşmezse hiçbir şey değişmez) ve kurulum adımına (`--kurulum`) `Kimlik:SeedPasswordReset=true` ile tohum kullanıcıyı verir.
@@ -1161,7 +1161,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 - **Birim:** `ListingSizeCheckTests` 22 test: ebat okuma, farklı/aynı ebat, varyanttan ve addan okuma, eksik, bilinmeyen kanal, metin beden, varyantla imza. Ayrıca `ListingMatchCheckTests` güncellendi (70×140 ↔ 50×90 artık `EBAT_FARKLI`). Birim testleri 438/438.
 - **Entegrasyon:** `ListingReviewFilterTests` 2 test: süzgeç farklı ve eksik ebatlı ilanları getirir; onaylanan çıkar; varyant veya barkod değişince geri döner. `ListingMatchApprovalTests` test verisine kanal bedeni eklendi, aksi hâlde "sorunsuz" ilan yeni kuralla "Ebat bilgisi eksik" alıyordu. Entegrasyon 171/171.
 - **Playwright:** ADR-044 senaryosu süzgeç ve "İncele / onayla" akışıyla güncellendi; ADR-035 ve ADR-036 ile birlikte geçti.
-- **Deneme veritabanı (gerçek katalog, salt okunur sayım):** Trendyol 584 ilan, Beymen 194 ilan. Yeni ebat kuralları ek uyarı üretmedi; uyarılı ilanlar Trendyol'da 2, Beymen'de 1 (önceki kurallar).
+- **Deneme veritabanı (salt okunur sayım):** Yeni ebat kuralları ek uyarı üretmedi; uyarılı ilan sayısı önceki kurallarla aynı kaldı.
 
 ## ADR-054: Hepsiburada API bilgisi alanları netleştirildi (kullanıcı adı = Mağaza ID, User-Agent = entegratör adı)
 
@@ -1194,10 +1194,10 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 **Tarih:** 2026-11-26 · **Durum:** Kabul
 
 **Bağlam:**
-- Canlı Hepsiburada'dan 314 ürün çekildi, hiçbiri eşleşmedi. Kurulu veritabanı yalnızca okundu.
+- Canlı Hepsiburada'dan çekilen ürünlerin hiçbiri eşleşmedi. Kurulu veritabanı yalnızca okundu.
 - Hepsiburada listing sorgusu yalnızca `hepsiburadaSku`, `merchantSku`, `price` ve `isSalable` döndürüyor. Barkod, ad, renk ve beden yok (ADR-037). Eşleştirmede kullanılabilecek tek alan satıcı stok kodu.
-- Satıcı stok kodlarının bir kısmı bizdeki kodla aynı, ama büyük harfle ve kimi zaman Türkçe İ ile yazılmış (`MİCROBORNOZ21` ↔ `Microbornoz21`). Kodlar ikili (BIN2) karşılaştırıldığı için bunlar tutmadı. Bu yolla 25 ürün tek SKU'ya uyuyor.
-- Kalan 289 üründe Hepsiburada'daki kod bizdekinden gerçekten farklı (ör. `AXELBORNOZ6` ↔ `AxelBornoz006`). Bu ürünler kodla eşleştirilemez.
+- Satıcı stok kodlarının bir kısmı bizdeki kodla aynı, ama büyük harfle ve kimi zaman Türkçe İ ile yazılmış (`ABCMODEL21` ↔ `AbcModel21`). Kodlar ikili (BIN2) karşılaştırıldığı için bunlar tutmadı. Bu yolla bir kısım ürün tek SKU'ya uyuyor.
+- Kalan ürünlerde Hepsiburada'daki kod bizdekinden gerçekten farklı (ör. `ABCMODEL6` ↔ `AbcModel006`). Bu ürünler kodla eşleştirilemez.
 - Harf farkını otomatik bağlamada yok saymak güvenli değil. Model düzeyindeki bir stok kodu (`Chain75150`), harf farkıyla başka bir SKU koduna (`CHAIN75150`) uyabilir; mevcut `VariantGroupingTests` bunu yakalıyor.
 
 **Karar:**
@@ -1226,7 +1226,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 **Bağlam:**
 - Hepsiburada listing sorgusu yalnızca HBSKU, satıcı stok kodu, fiyat ve satış durumu veriyor (ADR-037, ADR-055).
-- Canlıda 314 ürünün 289'unda satıcı stok kodu bizdeki koddan farklı. Barkod, ad, renk ve beden olmadan eşleştirme ve öneri yapılamıyor.
+- Canlıda ürünlerin çoğunda satıcı stok kodu bizdeki koddan farklı. Barkod, ad, renk ve beden olmadan eşleştirme ve öneri yapılamıyor.
 - Resmi dokümanda "Mağaza Bazlı Ürün Bilgisi Listeleme" (`GET mpop…/product/api/products/all-products-of-merchant/{merchantId}?page&size`) var. Dokümana göre ürünleri özellik değerleriyle birlikte döndürüyor, ancak yanıt şeması dokümanda yok.
 - Şema test ortamında (SIT) okundu (2026-11-26, yalnızca GET). Ayrıntı `docs/kanal-api-notlari.md` içinde.
 
@@ -1250,7 +1250,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
   - Canlı/SIT adresi.
 - Entegrasyon testi: barkod sonradan gelince eski kayıt taşınır, eşleşen kapanır.
 - Unit 449/449, entegrasyon 172/172.
-- SIT'te gerçek adaptörle uçtan uca çalıştırıldı (yalnızca okuma). 30 ilanın 30'u barkod, ad ve görselle geldi. SIT ürünlerinde varyant özelliği olmadığı için renk ve beden gelmedi.
+- SIT'te gerçek adaptörle uçtan uca çalıştırıldı (yalnızca okuma). Tüm ilanlar barkod, ad ve görselle geldi. SIT ürünlerinde varyant özelliği olmadığı için renk ve beden gelmedi.
 - Canlıda doğrulanmadı.
 
 ## ADR-057: Hepsiburada'nın ürettiği barkod yerine satıcı stok kodu
@@ -1259,7 +1259,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 **Bağlam:**
 - ADR-056 canlıda çalıştı. Ürün bilgisi servisi 200 döndü, böylece canlı adres `mpop.hepsiburada.com` doğrulandı.
-- Sonuç: 314 ürünün 81'i barkodla eşleşti, 38'inden SKU oluşturuldu, 195'i eşleşmedi.
+- Sonuç: ürünlerin bir kısmı barkodla eşleşti, bir kısmından SKU oluşturuldu, kalanı eşleşmedi.
 - Barkodsuz ürünlerde Hepsiburada kendi değerini üretiyor: `SoftCottonCreatedbyKullanici` + GUID parçası (ör. `…090cad47-469`, 37 karakter).
   - Veritabanında bu desene uyan 187 değer var: 141'i eşleşmeyen kayıtlarda, 23'ü SKU barkodunda, 23'ü ilanlarda.
   - Gerçek barkodların hiçbiri bu desene uymuyor.
@@ -1312,7 +1312,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 **Bağlam:**
 - Kullanıcının depo Excel'i ("SOFT STOK 1": Model, Varyant, Ürün Cinsi, Beden, Serbest Miktar) bütün kanalların stok kaynağı.
-  - 872 satır, 127 model, kod ya da barkod yok.
+  - Dosyada yalnızca model satırları var; kod ya da barkod yok.
   - Dosya yarım kaydedilmişti; sayfa verisi kurtarıldı.
 - Kanallardaki ürünler bugün kanal kodlarından türemiş SKU'lara bağlı. Aynı mal kanallarda farklı SKU'larda.
 - Kullanıcı kararları (2026-11-26):
@@ -1349,8 +1349,8 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 - Unit 467/467, entegrasyon 174/174.
 - Kurulu sistemde deneme (2026-11-26):
   - 872 yeni SKU (stok 19.434);
-  - 409 ilan taşınacak, 59 eşleşmeyen bağlanacak;
-  - 235 eski SKU sıfırlanacak (15.470 adet);
+  - bazı ilanlar taşınacak, bazı eşleşmeyenler bağlanacak;
+  - eski SKU'lar sıfırlanacak;
   - uyarılar: 1 negatif depo satırı, 1 rezervli SKU; hata yok.
   - Yedek: `dagitim/PazaryeriHub-veri-depo-gecis-oncesi.bak`.
 
@@ -1431,7 +1431,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 **Tarih:** 2026-11-27
 **Bağlam:**
 - ADR-039: fiyat gönderimi `CanEnable = Supported && VatIncluded == true` koşuluna bağlı. Hepsiburada "Listing Fiyat Güncelleme" dokümanı yalnızca `price` alanını veriyor, KDV dahil/hariç ifadesi yok (2026-11-27 yeniden okundu). Bu yüzden Hepsiburada FIYAT yeteneği açılamıyordu.
-- Kanıt (2026-11-27, salt okuma): Hepsiburada listing API'sinden okunan `price` ile hepsiburada.com'da müşterinin gördüğü fiyat iki üründe birebir aynı (Lord Havlu Mor 3920 = 3.920 TL; Stripe Bornoz Haki L 8680 = 8.680 TL). Sitede tüketiciye gösterilen fiyat KDV dahildir; gönderim aynı alanı yazar.
+- Kanıt (2026-11-27, salt okuma): Hepsiburada listing API'sinden okunan `price` ile hepsiburada.com'da müşterinin gördüğü fiyat iki üründe birebir aynı (örnek: kanaldaki 3920 değeri sitede 3.920 TL olarak görünüyor). Sitede tüketiciye gösterilen fiyat KDV dahildir; gönderim aynı alanı yazar.
 
 **Karar:**
 - Kullanıcı onayıyla (seçenek: "Evet, KDV dahil kabul et") `HepsiburadaAdapter.DescribePriceUpdate()` → `VatIncluded: true`. Not ve kaynak alanı kararın kullanıcı onayı olduğunu ve resmi dokümanda ifade bulunmadığını söyler. Fiyat ekranı bu kanallarda "dahil (kullanıcı onayı)" yazar (önceden her dahil kanala "dokümanda doğrulandı" diyordu).
@@ -1446,7 +1446,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 **Tarih:** 2026-11-27 · **Durum:** Kabul, kurulu sistemde uygulandı
 
 **Bağlam:**
-- Kullanıcı depo listesinin barkodlu sürümünü verdi ("MamulStok": Model, Varyant, Beden, Barkod). Ortak SKU'larda (ADR-059) barkod yoktu; 167 barkod kanaldan türemiş eski Beymen SKU'larında duruyordu.
+- Depo listesinin barkodlu sürümü sağlandı (Model, Varyant, Beden, Barkod). Ortak SKU'larda (ADR-059) barkod yoktu; bazı barkodlar kanaldan türemiş eski Beymen SKU'larında duruyordu.
 - Beymen ilanları gerçek ürün barkodunu taşıyor; Trendyol ve Hepsiburada ilanlarında barkod alanı satıcının kendi kodu. Barkodla kesin eşleşme bu yüzden çoğunlukla Beymen'de çıkıyor.
 - Mevcut model + renk + beden eşleşmeleri beden açısından denetlendi; yalnızca yazım farkı ("40/42" ↔ "40-42") var, gerçek hata yok.
 
@@ -1462,12 +1462,12 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 **Sonuç (kurulu sistem, 2026-11-27; yedek `dagitim/PazaryeriHub-veri-barkod-oncesi.bak`):**
 - 857 barkod yazıldı (167'si eski SKU'dan alındı).
-- 101 ilan taşındı (96 Beymen, 5 Trendyol), 3 Beymen eşleşmeyeni bağlandı.
-- Bütün ilanları taşınan 64 eski SKU 0'a sayıldı (736 adet; depo listesi esas). Kanal stok yetenekleri kapalı olduğu için kanallara stok gitmedi.
+- Barkodla kesin eşleşen ilanlar taşındı, bazı Beymen eşleşmeyenleri bağlandı.
+- Bütün ilanları taşınan eski SKU'lar 0'a sayıldı (depo listesi esas). Kanal stok yetenekleri kapalı olduğu için kanallara stok gitmedi.
 - Yeniden deneme: yapılacak bir şey yok.
-- Depo listesinde düzeltilmesi gerekenler (kullanıcıya bildirildi):
-  - İki barkod iki satırda tekrar ediyor: 8698642021365 (Sharp Lacivert S/M) ve 8698642021372 (Love Şalyaka set S/L). Bu satırlara barkod yazılmadı.
-  - 3 satırın depo listesinde karşılığı yok.
+- Depo listesinde düzeltilmesi gerekenler:
+  - İki barkod iki satırda tekrar ediyor; bu satırlara barkod yazılmadı.
+  - Bazı satırların depo listesinde karşılığı yok.
 
 **Doğrulama:**
 - `DepotMigrationPlannerTests`: 4 yeni test, önce derlenmedi.
@@ -1558,7 +1558,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 ## ADR-070: Fiyat & Stok Düzenle sade görünüm
 
-**Bağlam:** Fiyat & Stok Düzenle ekranında her kanal hücresi yaklaşık 8 satır bilgi ve iki kutu gösteriyordu. 3–4 kanal yan yana gelince ürün satırları çok uzuyor, kontrol etmek zorlaşıyordu. Kullanıcı ekranın sadeleşmesini ve beğenmezse geri alınabilmesini istedi. Tasarım notu: `docs/superpowers/specs/2026-12-01-fiyat-stok-duzenle-sadelestirme-design.md`.
+**Bağlam:** Fiyat & Stok Düzenle ekranında her kanal hücresi yaklaşık 8 satır bilgi ve iki kutu gösteriyordu. 3–4 kanal yan yana gelince ürün satırları çok uzuyor, kontrol etmek zorlaşıyordu. Kullanıcı ekranın sadeleşmesini ve beğenmezse geri alınabilmesini istedi.
 
 **Karar:** Yalnızca panel arayüzü değişir. Sunucu, kayıt mantığı, onay akışları, Excel ve yetkiler aynen kalır.
 - Kanal hücresi iki satırdır: `Stok [kutu] kanalda X` ve `Fiyat [kutu] kanalda Y`.
@@ -1586,7 +1586,7 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 ## ADR-071: SKU ana fiyatı yoksa "gönderilemez" uyarısı gösterilmez
 
-**Bağlam:** Canlıda 875 SKU'nun hiçbirinde ana satış fiyatı yok. Kanal kuralı fiyat hesaplayamadığı için Fiyat & Stok Düzenle'de neredeyse her ilanın yanında "gönderilemez" yazıyordu. Kullanıcı fiyatı zaten ilan bazında elle değiştiriyor, ana fiyat girmeden çalışmak istiyor. Bu durum bir hata değil: kanaldaki fiyat olduğu gibi kalır.
+**Bağlam:** Canlıda SKU'ların hiçbirinde ana satış fiyatı yok. Kanal kuralı fiyat hesaplayamadığı için Fiyat & Stok Düzenle'de neredeyse her ilanın yanında "gönderilemez" yazıyordu. Satıcı fiyatı zaten ilan bazında elle değiştiriyor ve ana fiyat girmeden çalışmak istiyor. Bu durum bir hata değil: kanaldaki fiyat olduğu gibi kalır.
 
 **Karar:** Yalnızca panel değişir; sunucunun fiyat kararı (`GONDERILEMEZ`) aynen kalır, gönderim davranışı değişmez.
 - SKU fiyatı boş ve ilanda elle fiyat yoksa Fiyat & Stok Düzenle'de "gönderilemez" ve "SKU satış fiyatı tanımlı değil" uyarısı gösterilmez. Koşul metne bakılarak değil, veriden (`salePrice == null && override == null`) belirlenir.
@@ -1598,9 +1598,9 @@ docker-compose canlı için uygun değildi (Developer SQL, sa hesabı, kalıcı 
 
 ## ADR-072: Kural fiyatı gönderilmez; SKU fiyatı yalnızca karşılaştırma içindir
 
-**Bağlam:** Kullanıcı depo Excel'indeki (MamulStok) `MAMUL_FIYAT_PSF` değerlerini SKU fiyatı olarak yazdırmak istiyor. Amaç bu fiyatları kanallardaki fiyatlarla yalnızca karşılaştırmak; kanala fiyat gönderilmesini istemiyor. Fiyat gönderimini zaten ilan bazında elle fiyatla yapıyor (ADR-049).
+**Bağlam:** Satıcı, depo Excel'indeki perakende fiyat sütununu (`PSF`) SKU fiyatı olarak yazdırmak istiyor. Amaç bu fiyatları kanallardaki fiyatlarla yalnızca karşılaştırmak; kanala fiyat gönderilmesi istenmiyor. Fiyat gönderimini zaten ilan bazında elle fiyatla yapıyor (ADR-049).
 
-Risk: Trendyol, Hepsiburada ve Beymen'de FIYAT yeteneği ACIK, yazma kilidi kapalı. Bu ilanlara panelden hiç fiyat gönderilmediği için %30 eşik devreye girmez (son gönderilen yok). SKU fiyatı yazılırsa kural fiyatı yaklaşık 700 ilana onaysız gönderilirdi. PSF Trendyol/Hepsiburada fiyatlarından çoğunlukla %30'dan fazla düşük.
+Risk: Trendyol, Hepsiburada ve Beymen'de FIYAT yeteneği ACIK, yazma kilidi kapalı. Bu ilanlara panelden hiç fiyat gönderilmediği için %30 eşik devreye girmez (son gönderilen yok). SKU fiyatı yazılırsa kural fiyatı çok sayıda ilana onaysız gönderilirdi. PSF Trendyol/Hepsiburada fiyatlarından çoğunlukla %30'dan fazla düşük.
 
 **Karar:**
 - `Senkron:AutoRulePricePush`, ADR-067'deki `AutoStockPush` gibi çalışır, varsayılan false.

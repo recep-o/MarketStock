@@ -5,7 +5,6 @@
 Trendyol, Hepsiburada, Beymen ve softcotton.com.tr için tek stok defterli stok ve sipariş yönetimi (.NET 10 + SQL Server + React panel).
 
 - Spesifikasyon: [CLAUDE.md](CLAUDE.md)
-- İlerleme raporu: [docs/ilerleme.md](docs/ilerleme.md)
 - Mimari kararlar: [docs/decisions.md](docs/decisions.md)
 - Kanal API notları: [docs/kanal-api-notlari.md](docs/kanal-api-notlari.md)
 

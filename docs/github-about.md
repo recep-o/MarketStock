@@ -29,7 +29,7 @@ Also recommended (web UI only): Settings → Code security → enable **Private 
 ## Release v0.1.0
 
 ```bash
-git tag -a v0.1.0 6246a2b -m "PazaryeriHub v0.1.0"
+git tag -a v0.1.0 -m "PazaryeriHub v0.1.0"
 git push origin v0.1.0
 gh release create v0.1.0 --title "PazaryeriHub v0.1.0" --notes-file docs/release-notes/v0.1.0.md
 ```
